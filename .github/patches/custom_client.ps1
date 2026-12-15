@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 
 $root = (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path
 $cfg = Join-Path $root 'libs/hbb_common/src/config.rs'
+$lite = ($env:LITE -eq 'true')
 
 if (-not (Test-Path -LiteralPath $cfg)) { throw "missing file: $cfg" }
 
@@ -31,6 +32,34 @@ if (-not $t.Contains('rdp.linktek.com.cn')) { throw 'rendezvous server patch fai
 if (-not $t.Contains('00TqTfd/BqEbI8SAMRARCrxXLdd')) { throw 'preset password patch failed' }
 if (-not $t.Contains('Y5j2hI+c1KMypGA5glAJ9Eti1lworuoS9eZDFz8nf3E=')) { throw 'public key patch failed' }
 if (-not $t.Contains('"allow-numeric-one-time-password".to_owned(), "Y"')) { throw 'numeric password default patch failed' }
+
+# 4) lite edition only: incoming-only client (upstream hides the remote-connect pane
+#    and the settings entry whenever conn-type is "incoming")
+if ($lite) {
+    $saltLine = '        ("salt".to_owned(), "LinktekRustdesk2026PresetSaltAbc".to_owned()),'
+    $withConn = $saltLine + $nl + '        ("conn-type".to_owned(), "incoming".to_owned()),'
+    if (-not $t.Contains($saltLine)) { throw 'lite: salt line not found' }
+    $t = $t.Replace($saltLine, $withConn)
+    if (-not $t.Contains('("conn-type".to_owned(), "incoming".to_owned())')) { throw 'lite: conn-type patch failed' }
+}
+
 Set-Content -LiteralPath $cfg -Value $t -NoNewline
 
-Write-Host 'Custom client patch applied: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP default=Y.'
+# 5) lite edition only: drop the "..." button next to the ID
+if ($lite) {
+    $hp = Join-Path $root 'flutter/lib/desktop/pages/desktop_home_page.dart'
+    if (-not (Test-Path -LiteralPath $hp)) { throw "missing file: $hp" }
+    $d = Get-Content -LiteralPath $hp -Raw
+    $popupLine = '                        buildPopupMenu(context)' + $nl
+    if (-not $d.Contains($popupLine)) { throw 'lite: popup menu line not found' }
+    $d = $d.Replace($popupLine, '')
+    if ($d.Contains($popupLine)) { throw 'lite: popup menu removal failed' }
+    Set-Content -LiteralPath $hp -Value $d -NoNewline
+    Write-Host 'Lite edition: removed the "..." menu on the ID card.'
+}
+
+if ($lite) {
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP default=Y, edition=lite (incoming-only).'
+} else {
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP default=Y, edition=full.'
+}
