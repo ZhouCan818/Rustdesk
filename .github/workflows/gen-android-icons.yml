@@ -1,0 +1,66 @@
+name: Generate Android Icons
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Pillow
+        run: python3 -m pip install --quiet pillow
+      - name: Generate mipmaps
+        run: |
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw
+          import os
+          src = Image.open('flutter/assets/icon.png').convert('RGBA')
+          res = 'flutter/android/app/src/main/res'
+          dens = [('mdpi',48,108,24),('hdpi',72,162,36),('xhdpi',96,216,48),('xxhdpi',144,324,72),('xxxhdpi',192,432,96)]
+          def rs(size):
+              return src.resize((size,size), Image.LANCZOS)
+          def launcher(size, circle):
+              bg = Image.new('RGBA',(size,size),(0,0,0,0))
+              d = ImageDraw.Draw(bg)
+              if circle:
+                  d.ellipse([0,0,size-1,size-1], fill=(255,255,255,255))
+              else:
+                  r = max(2,int(size*0.18))
+                  d.rounded_rectangle([0,0,size-1,size-1], radius=r, fill=(255,255,255,255))
+              inner = int(size*0.76)
+              off = (size-inner)//2
+              bg.alpha_composite(rs(inner),(off,off))
+              return bg
+          def fg(size):
+              bg = Image.new('RGBA',(size,size),(0,0,0,0))
+              inner = int(size*0.66)
+              off = (size-inner)//2
+              bg.alpha_composite(rs(inner),(off,off))
+              return bg
+          def stat(size):
+              s = rs(size)
+              out = Image.new('RGBA',(size,size),(0,0,0,0))
+              p = s.load()
+              q = out.load()
+              for y in range(size):
+                  for x in range(size):
+                      r,g,b,a = p[x,y]
+                      if a > 40 and 0.299*r+0.587*g+0.114*b < 130:
+                          q[x,y] = (255,255,255,255)
+              return out
+          for name,l,f,s in dens:
+              d = os.path.join(res,'mipmap-'+name)
+              os.makedirs(d, exist_ok=True)
+              launcher(l,False).save(os.path.join(d,'ic_launcher.png'))
+              launcher(l,True).save(os.path.join(d,'ic_launcher_round.png'))
+              fg(f).save(os.path.join(d,'ic_launcher_foreground.png'))
+              stat(s).save(os.path.join(d,'ic_stat_logo.png'))
+          print('generated')
+          PY
+      - name: Commit icons
+        run: |
+          git config user.name "icon-bot"
+          git config user.email "icon-bot@users.noreply.github.com"
+          git add flutter/android/app/src/main/res
+          git diff --cached --quiet && echo "no change" || (git commit -m "Generate Linktek Android icons" && git push)
