@@ -99,7 +99,7 @@ jobs:
       target_version: Windows10
 
   build-for-windows-flutter:
-    name: ${{ matrix.job.target }}
+    name: ${{ matrix.job.target }} (${{ matrix.edition }})
     needs: [build-RustDeskTempTopMostWindow, generate-bridge]
     runs-on: ${{ matrix.job.os }}
     strategy:
@@ -116,6 +116,9 @@ jobs:
               vcpkg-triplet: x64-windows-static,
               build-args: "--vram",
             }
+        edition:
+          - full
+          - lite
     steps:
       - name: Export GitHub Actions cache environment variables
         if: ${{ !inputs.upload-artifact }}
@@ -202,6 +205,8 @@ jobs:
       # windows-x64-release.zip is built for the 3.24-era x64 engine (matches FLUTTER_VERSION).
       - name: Apply custom client patch (server, preset password, numeric OTP)
         if: ${{ matrix.job.arch == 'x86_64' }}
+        env:
+          LITE: ${{ matrix.edition == 'lite' }}
         run: pwsh -File .github/patches/custom_client.ps1
       - name: Replace engine with rustdesk custom flutter engine
         if: ${{ matrix.job.arch == 'x86_64' }}
@@ -378,7 +383,7 @@ jobs:
         if: env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: rustdesk-unsigned-windows-${{ matrix.job.arch }}
+          name: rustdesk-unsigned-windows-${{ matrix.job.arch }}-${{ matrix.edition }}
           path: rustdesk
 
       - name: Sign rustdesk files
@@ -427,7 +432,7 @@ jobs:
         if: env.UPLOAD_ARTIFACT == 'true' && env.SIGN_BASE_URL != '' && env.SIGN_BASE_URL != '-2'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: rustdesk-unsigned-packer-template-${{ matrix.job.arch }}
+          name: rustdesk-unsigned-packer-template-${{ matrix.job.arch }}-${{ matrix.edition }}
           path: ./packer-template
           if-no-files-found: error
 
@@ -512,14 +517,14 @@ jobs:
         if: env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: rustdesk-unsigned-windows-installer-${{ matrix.job.arch }}
+          name: rustdesk-unsigned-windows-installer-${{ matrix.job.arch }}-${{ matrix.edition }}
           path: ./SignOutput
           if-no-files-found: warn
       - name: Upload unsigned msi template
         if: env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: rustdesk-unsigned-msi-template-${{ matrix.job.arch }}
+          name: rustdesk-unsigned-msi-template-${{ matrix.job.arch }}-${{ matrix.edition }}
           path: ./msi-template
 
       - name: Sign rustdesk self-extracted file
@@ -532,7 +537,7 @@ jobs:
         if: env.UPLOAD_ARTIFACT == 'true' && env.PUBLISH_UPDATE_METADATA == 'true' && env.SIGN_BASE_URL != '' && env.SIGN_BASE_URL != '-2'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: windows-flutter-${{ matrix.job.arch }}-exe
+          name: windows-flutter-${{ matrix.job.arch }}-${{ matrix.edition }}-exe
           path: ./SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.exe
           if-no-files-found: error
 
@@ -540,7 +545,7 @@ jobs:
         if: env.UPLOAD_ARTIFACT == 'true' && env.PUBLISH_UPDATE_METADATA == 'true' && env.SIGN_BASE_URL != '' && env.SIGN_BASE_URL != '-2'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: windows-flutter-${{ matrix.job.arch }}-msi
+          name: windows-flutter-${{ matrix.job.arch }}-${{ matrix.edition }}-msi
           path: ./SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi
           if-no-files-found: error
 
