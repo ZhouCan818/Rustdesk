@@ -6,8 +6,10 @@ $lite = ($env:LITE -eq 'true')
 
 if (-not (Test-Path -LiteralPath $cfg)) { throw "missing file: $cfg" }
 
-$nl = [string][char]10
-$t = Get-Content -LiteralPath $cfg -Raw
+$raw = [IO.File]::ReadAllText($cfg)
+# keep whatever line ending the checkout produced (LF on linux, CRLF possible on windows)
+$nl = if ($raw.Contains("`r`n")) { "`r`n" } else { "`n" }
+$t = $raw
 
 # 1) built-in rendezvous server + public key
 $t = $t.Replace('pub const RENDEZVOUS_SERVERS: &[&str] = &["rs-ny.rustdesk.com"];', 'pub const RENDEZVOUS_SERVERS: &[&str] = &["rdp.linktek.com.cn"];')
@@ -43,18 +45,20 @@ if ($lite) {
     if (-not $t.Contains('("conn-type".to_owned(), "incoming".to_owned())')) { throw 'lite: conn-type patch failed' }
 }
 
-Set-Content -LiteralPath $cfg -Value $t -NoNewline
+[IO.File]::WriteAllText($cfg, $t)
 
 # 5) lite edition only: drop the "..." button next to the ID
 if ($lite) {
     $hp = Join-Path $root 'flutter/lib/desktop/pages/desktop_home_page.dart'
     if (-not (Test-Path -LiteralPath $hp)) { throw "missing file: $hp" }
-    $d = Get-Content -LiteralPath $hp -Raw
-    $popupLine = '                        buildPopupMenu(context)' + $nl
-    if (-not $d.Contains($popupLine)) { throw 'lite: popup menu line not found' }
-    $d = $d.Replace($popupLine, '')
-    if ($d.Contains($popupLine)) { throw 'lite: popup menu removal failed' }
-    Set-Content -LiteralPath $hp -Value $d -NoNewline
+    $d = [IO.File]::ReadAllText($hp)
+    # line-ending agnostic: match the indented call and its trailing newline (LF or CRLF)
+    $pattern = '(?m)^[ \t]*buildPopupMenu\(context\)\r?\n'
+    $hits = ([regex]::Matches($d, $pattern)).Count
+    if ($hits -ne 1) { throw "lite: expected exactly 1 buildPopupMenu call line, found $hits" }
+    $d = [regex]::Replace($d, $pattern, '')
+    if ($d -match '(?m)^[ \t]*buildPopupMenu\(context\)') { throw 'lite: popup menu removal failed' }
+    [IO.File]::WriteAllText($hp, $d)
     Write-Host 'Lite edition: removed the "..." menu on the ID card.'
 }
 
