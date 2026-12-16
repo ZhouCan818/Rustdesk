@@ -89,15 +89,15 @@ jobs:
                   out.putalpha(mask)
                   return out
 
-              def launcher(size, ratio=0.76, circle=False):
-                  canvas = Image.new('RGBA', (size, size), (255, 255, 255, 255))
+              def launcher(size, ratio=1.0, circle=False):
+                  canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
                   inner = max(1, int(round(size * ratio)))
                   canvas.alpha_composite(
                       scaled(sq, inner), ((size - inner) // 2, (size - inner) // 2)
                   )
                   return circle_mask(canvas) if circle else round_corners(canvas)
 
-              def foreground(size, ratio=0.66):
+              def foreground(size, ratio=1.0):
                   canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
                   inner = max(1, int(round(size * ratio)))
                   canvas.alpha_composite(
