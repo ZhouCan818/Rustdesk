@@ -29,6 +29,7 @@ jobs:
           from PIL import Image, ImageDraw
 
           ROOT = pathlib.Path('.')
+          ASSETS = ROOT / 'flutter/assets'
 
 
           def b64read(p):
@@ -37,95 +38,107 @@ jobs:
               return base64.b64decode(s)
 
 
-          logo = b64read('flutter/assets/logo.png.b64')
-          for n in ('logo.png', 'logo-light.png', 'logo-dark.png'):
-              (ROOT / 'flutter/assets' / n).write_bytes(logo)
-          print('logo written', len(logo))
+          # 1. logo (3 files)
+          if (ASSETS / 'logo.png.b64').exists():
+              logo = b64read(ASSETS / 'logo.png.b64')
+              for n in ('logo.png', 'logo-light.png', 'logo-dark.png'):
+                  (ASSETS / n).write_bytes(logo)
+              print('logo updated', len(logo))
+          else:
+              print('logo skipped')
 
-          raw = b64read('flutter/assets/icon-android.png.b64')
-          tmp = '/tmp/_android_src.png'
-          pathlib.Path(tmp).write_bytes(raw)
-          src = Image.open(tmp).convert('RGBA')
+          # 2. tray icon -> flutter/assets/icon.png at 64x64
+          if (ASSETS / 'icon-tray.png.b64').exists():
+              tmp = '/tmp/_tray_src.png'
+              pathlib.Path(tmp).write_bytes(b64read(ASSETS / 'icon-tray.png.b64'))
+              im = Image.open(tmp).convert('RGBA')
+              im.resize((64, 64), Image.LANCZOS).save(ASSETS / 'icon.png', optimize=True)
+              print('tray icon updated 64x64')
+          else:
+              print('tray icon skipped')
 
-          icon = src.crop(src.getbbox())
-          side = max(icon.size)
-          sq = Image.new('RGBA', (side, side), (0, 0, 0, 0))
-          sq.alpha_composite(icon, ((side - icon.width) // 2, (side - icon.height) // 2))
-          print('source square', sq.size)
+          # 3. android launcher icons
+          if (ASSETS / 'icon-android.png.b64').exists():
+              tmp2 = '/tmp/_android_src.png'
+              pathlib.Path(tmp2).write_bytes(b64read(ASSETS / 'icon-android.png.b64'))
+              src = Image.open(tmp2).convert('RGBA')
 
+              icon = src.crop(src.getbbox())
+              side = max(icon.size)
+              sq = Image.new('RGBA', (side, side), (0, 0, 0, 0))
+              sq.alpha_composite(icon, ((side - icon.width) // 2, (side - icon.height) // 2))
 
-          def scaled(img, size):
-              return img.resize((size, size), Image.LANCZOS)
+              def scaled(img, size):
+                  return img.resize((size, size), Image.LANCZOS)
 
+              def round_corners(img, ratio=0.18):
+                  w, h = img.size
+                  mask = Image.new('L', (w, h), 0)
+                  ImageDraw.Draw(mask).rounded_rectangle(
+                      (0, 0, w - 1, h - 1), radius=int(round(w * ratio)), fill=255
+                  )
+                  out = img.copy()
+                  out.putalpha(mask)
+                  return out
 
-          def round_corners(img, ratio=0.18):
-              w, h = img.size
-              mask = Image.new('L', (w, h), 0)
-              ImageDraw.Draw(mask).rounded_rectangle(
-                  (0, 0, w - 1, h - 1), radius=int(round(w * ratio)), fill=255
-              )
-              out = img.copy()
-              out.putalpha(mask)
-              return out
+              def circle_mask(img):
+                  w, h = img.size
+                  mask = Image.new('L', (w, h), 0)
+                  ImageDraw.Draw(mask).ellipse((0, 0, w - 1, h - 1), fill=255)
+                  out = img.copy()
+                  out.putalpha(mask)
+                  return out
 
+              def launcher(size, ratio=0.76, circle=False):
+                  canvas = Image.new('RGBA', (size, size), (255, 255, 255, 255))
+                  inner = max(1, int(round(size * ratio)))
+                  canvas.alpha_composite(
+                      scaled(sq, inner), ((size - inner) // 2, (size - inner) // 2)
+                  )
+                  return circle_mask(canvas) if circle else round_corners(canvas)
 
-          def circle_mask(img):
-              w, h = img.size
-              mask = Image.new('L', (w, h), 0)
-              ImageDraw.Draw(mask).ellipse((0, 0, w - 1, h - 1), fill=255)
-              out = img.copy()
-              out.putalpha(mask)
-              return out
+              def foreground(size, ratio=0.66):
+                  canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+                  inner = max(1, int(round(size * ratio)))
+                  canvas.alpha_composite(
+                      scaled(sq, inner), ((size - inner) // 2, (size - inner) // 2)
+                  )
+                  return canvas
 
+              def silhouette(size):
+                  ic = scaled(sq, size)
+                  px = ic.load()
+                  out = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+                  op = out.load()
+                  for y in range(size):
+                      for x in range(size):
+                          r, g, b, a = px[x, y]
+                          if a > 40 and (0.299 * r + 0.587 * g + 0.114 * b) < 130:
+                              op[x, y] = (255, 255, 255, 255)
+                  return out
 
-          def launcher(size, ratio=0.76, circle=False):
-              canvas = Image.new('RGBA', (size, size), (255, 255, 255, 255))
-              inner = max(1, int(round(size * ratio)))
-              canvas.alpha_composite(
-                  scaled(sq, inner), ((size - inner) // 2, (size - inner) // 2)
-              )
-              return circle_mask(canvas) if circle else round_corners(canvas)
+              BASE = ROOT / 'flutter/android/app/src/main/res'
+              for name, mult in [
+                  ('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3), ('xxxhdpi', 4),
+              ]:
+                  d = BASE / ('mipmap-' + name)
+                  d.mkdir(parents=True, exist_ok=True)
+                  L = int(48 * mult)
+                  F = int(108 * mult)
+                  S = int(24 * mult)
+                  launcher(L).save(d / 'ic_launcher.png', optimize=True)
+                  launcher(L, circle=True).save(d / 'ic_launcher_round.png', optimize=True)
+                  foreground(F).save(d / 'ic_launcher_foreground.png', optimize=True)
+                  silhouette(S).save(d / 'ic_stat_logo.png', optimize=True)
+                  print('mipmap-' + name, L, F, S)
+          else:
+              print('android icons skipped')
 
-
-          def foreground(size, ratio=0.66):
-              canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-              inner = max(1, int(round(size * ratio)))
-              canvas.alpha_composite(
-                  scaled(sq, inner), ((size - inner) // 2, (size - inner) // 2)
-              )
-              return canvas
-
-
-          def silhouette(size):
-              ic = scaled(sq, size)
-              px = ic.load()
-              out = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-              op = out.load()
-              for y in range(size):
-                  for x in range(size):
-                      r, g, b, a = px[x, y]
-                      if a > 40 and (0.299 * r + 0.587 * g + 0.114 * b) < 130:
-                          op[x, y] = (255, 255, 255, 255)
-              return out
-
-
-          BASE = pathlib.Path('flutter/android/app/src/main/res')
-          for name, mult in [
-              ('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3), ('xxxhdpi', 4),
-          ]:
-              d = BASE / ('mipmap-' + name)
-              d.mkdir(parents=True, exist_ok=True)
-              L = int(48 * mult)
-              F = int(108 * mult)
-              S = int(24 * mult)
-              launcher(L).save(d / 'ic_launcher.png', optimize=True)
-              launcher(L, circle=True).save(d / 'ic_launcher_round.png', optimize=True)
-              foreground(F).save(d / 'ic_launcher_foreground.png', optimize=True)
-              silhouette(S).save(d / 'ic_stat_logo.png', optimize=True)
-              print('mipmap-' + name, L, F, S)
-
-          for p in ('flutter/assets/logo.png.b64', 'flutter/assets/icon-android.png.b64'):
-              pathlib.Path(p).unlink(missing_ok=True)
+          # 4. cleanup sources
+          for name in ('logo.png.b64', 'icon-tray.png.b64', 'icon-android.png.b64'):
+              q = ASSETS / name
+              if q.exists():
+                  q.unlink()
           print('done')
           PY
 
@@ -134,5 +147,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Apply Linktek brand assets: logo + Android icons" || echo "no changes to commit"
+          git commit -m "Apply Linktek brand assets: logo, tray icon, Android icons" || echo "no changes to commit"
           git push
