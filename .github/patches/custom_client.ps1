@@ -23,17 +23,33 @@ $newHard = 'pub static ref HARD_SETTINGS: RwLock<HashMap<String, String>> = RwLo
     '    ]));'
 $t = $t.Replace($oldHard, $newHard)
 
-# 3) default settings: numeric one-time password checked by default
+# 3) default server-level settings: numeric one-time password on, startup update check off
 $oldDef = 'pub static ref DEFAULT_SETTINGS: RwLock<HashMap<String, String>> = Default::default();'
 $newDef = 'pub static ref DEFAULT_SETTINGS: RwLock<HashMap<String, String>> = RwLock::new(HashMap::from([' + $nl +
     '        ("allow-numeric-one-time-password".to_owned(), "Y".to_owned()),' + $nl +
+    '        ("enable-check-update".to_owned(), "N".to_owned()),' + $nl +
     '    ]));'
 $t = $t.Replace($oldDef, $newDef)
+
+# 3b) default LOCAL settings: force UDP/IPv6 hole punching on.
+#     Reason: get_local_option() returns "N" for enable-udp-punch / enable-ipv6-punch /
+#     enable-webrtc when the value is empty AND the rendezvous server is not a public
+#     one. With a self-hosted server that silently disables P2P, so a non-empty default
+#     here is required to opt back in.
+$oldLoc = 'pub static ref DEFAULT_LOCAL_SETTINGS: RwLock<HashMap<String, String>> = Default::default();'
+$newLoc = 'pub static ref DEFAULT_LOCAL_SETTINGS: RwLock<HashMap<String, String>> = RwLock::new(HashMap::from([' + $nl +
+    '        ("enable-udp-punch".to_owned(), "Y".to_owned()),' + $nl +
+    '        ("enable-ipv6-punch".to_owned(), "Y".to_owned()),' + $nl +
+    '    ]));'
+$t = $t.Replace($oldLoc, $newLoc)
 
 if (-not $t.Contains('rdp.linktek.com.cn')) { throw 'rendezvous server patch failed' }
 if (-not $t.Contains('00TqTfd/BqEbI8SAMRARCrxXLdd')) { throw 'preset password patch failed' }
 if (-not $t.Contains('Y5j2hI+c1KMypGA5glAJ9Eti1lworuoS9eZDFz8nf3E=')) { throw 'public key patch failed' }
 if (-not $t.Contains('"allow-numeric-one-time-password".to_owned(), "Y"')) { throw 'numeric password default patch failed' }
+if (-not $t.Contains('"enable-check-update".to_owned(), "N"')) { throw 'check-update default patch failed' }
+if (-not $t.Contains('"enable-udp-punch".to_owned(), "Y"')) { throw 'udp punch local default patch failed' }
+if (-not $t.Contains('"enable-ipv6-punch".to_owned(), "Y"')) { throw 'ipv6 punch local default patch failed' }
 
 # 4) lite edition only: incoming-only client (upstream hides the remote-connect pane
 #    and the settings entry whenever conn-type is "incoming")
@@ -63,7 +79,7 @@ if ($lite) {
 }
 
 if ($lite) {
-    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP default=Y, edition=lite (incoming-only).'
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, edition=lite (incoming-only).'
 } else {
-    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP default=Y, edition=full.'
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, edition=full.'
 }
