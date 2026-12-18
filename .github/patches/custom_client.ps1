@@ -24,10 +24,19 @@ $newHard = 'pub static ref HARD_SETTINGS: RwLock<HashMap<String, String>> = RwLo
 $t = $t.Replace($oldHard, $newHard)
 
 # 3) default server-level settings: numeric one-time password on, startup update check off
+#    IMPORTANT: the desktop UI reads option states through main_get_option_sync ->
+#    ui_interface::get_option, which on Windows returns a cached map filled from
+#    Config::get_options() (= DEFAULT_SETTINGS + CONFIG2 + OVERWRITE_SETTINGS).
+#    That map does NOT include DEFAULT_LOCAL_SETTINGS, so any default that must be
+#    reflected in the settings UI has to be duplicated here as well.
 $oldDef = 'pub static ref DEFAULT_SETTINGS: RwLock<HashMap<String, String>> = Default::default();'
 $newDef = 'pub static ref DEFAULT_SETTINGS: RwLock<HashMap<String, String>> = RwLock::new(HashMap::from([' + $nl +
     '        ("allow-numeric-one-time-password".to_owned(), "Y".to_owned()),' + $nl +
     '        ("enable-check-update".to_owned(), "N".to_owned()),' + $nl +
+    '        ("enable-udp-punch".to_owned(), "Y".to_owned()),' + $nl +
+    '        ("enable-ipv6-punch".to_owned(), "Y".to_owned()),' + $nl +
+    '        ("direct-server".to_owned(), "Y".to_owned()),' + $nl +
+    '        ("direct-access-port".to_owned(), "21118".to_owned()),' + $nl +
     '    ]));'
 $t = $t.Replace($oldDef, $newDef)
 
@@ -53,7 +62,10 @@ if (-not $t.Contains('"enable-check-update".to_owned(), "N"')) { throw 'check-up
 if (-not $t.Contains('"enable-udp-punch".to_owned(), "Y"')) { throw 'udp punch local default patch failed' }
 if (-not $t.Contains('"enable-ipv6-punch".to_owned(), "Y"')) { throw 'ipv6 punch local default patch failed' }
 if (-not $t.Contains('"direct-server".to_owned(), "Y"')) { throw 'direct IP access default patch failed' }
-if (-not $t.Contains('"direct-access-port".to_owned(), "21118"')) { throw 'direct IP access port default patch failed' }
+if (-not $t.Contains('direct-access-port".to_owned(), "21118"')) { throw 'direct IP access port default patch failed' }
+# block-level checks: make sure both maps were really replaced (UI chain + runtime chain)
+if (-not $t.Contains($newDef)) { throw 'DEFAULT_SETTINGS block was not applied' }
+if (-not $t.Contains($newLoc)) { throw 'DEFAULT_LOCAL_SETTINGS block was not applied' }
 
 # 4) lite edition only: incoming-only client (upstream hides the remote-connect pane
 #    and the settings entry whenever conn-type is "incoming")
