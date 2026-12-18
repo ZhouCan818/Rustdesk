@@ -40,6 +40,8 @@ $oldLoc = 'pub static ref DEFAULT_LOCAL_SETTINGS: RwLock<HashMap<String, String>
 $newLoc = 'pub static ref DEFAULT_LOCAL_SETTINGS: RwLock<HashMap<String, String>> = RwLock::new(HashMap::from([' + $nl +
     '        ("enable-udp-punch".to_owned(), "Y".to_owned()),' + $nl +
     '        ("enable-ipv6-punch".to_owned(), "Y".to_owned()),' + $nl +
+    '        ("direct-server".to_owned(), "Y".to_owned()),' + $nl +
+    '        ("direct-access-port".to_owned(), "21118".to_owned()),' + $nl +
     '    ]));'
 $t = $t.Replace($oldLoc, $newLoc)
 
@@ -50,6 +52,8 @@ if (-not $t.Contains('"allow-numeric-one-time-password".to_owned(), "Y"')) { thr
 if (-not $t.Contains('"enable-check-update".to_owned(), "N"')) { throw 'check-update default patch failed' }
 if (-not $t.Contains('"enable-udp-punch".to_owned(), "Y"')) { throw 'udp punch local default patch failed' }
 if (-not $t.Contains('"enable-ipv6-punch".to_owned(), "Y"')) { throw 'ipv6 punch local default patch failed' }
+if (-not $t.Contains('"direct-server".to_owned(), "Y"')) { throw 'direct IP access default patch failed' }
+if (-not $t.Contains('"direct-access-port".to_owned(), "21118"')) { throw 'direct IP access port default patch failed' }
 
 # 4) lite edition only: incoming-only client (upstream hides the remote-connect pane
 #    and the settings entry whenever conn-type is "incoming")
@@ -79,7 +83,7 @@ if ($lite) {
 }
 
 if ($lite) {
-    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, edition=lite (incoming-only).'
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), edition=lite (incoming-only).'
 } else {
-    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, edition=full.'
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), edition=full.'
 }
