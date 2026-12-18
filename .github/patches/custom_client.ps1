@@ -94,8 +94,111 @@ if ($lite) {
     Write-Host 'Lite edition: removed the "..." menu on the ID card.'
 }
 
+# 6) Windows only: the tray "Stop service" item must STOP the service instead of
+#    uninstalling it.
+#    Upstream maps stop-service == "Y" straight to uninstall_service(), which runs
+#    "sc stop" + "sc delete", deletes the Startup tray shortcut and kills the user
+#    session - so Windows has no service left to start on the next boot.
+#    The option is really an install/uninstall toggle (the else-branch calls
+#    install_service()), which is why the "stop service" wording never matched what
+#    the button did. Keep the registration, only stop it, then exit the tray.
+#    NOTE: installer_handoff's batch template runs {commands} and then "exit /b 0"
+#    without per-line errorlevel checks, so a failing "sc stop" (e.g. 1062 when the
+#    service is already stopped) does not abort the taskkill lines that follow.
+$winPath = Join-Path $root 'src/platform/windows.rs'
+if (-not (Test-Path -LiteralPath $winPath)) { throw "missing file: $winPath" }
+$wt = [IO.File]::ReadAllText($winPath)
+$wAnchor = 'pub fn install_service() -> bool {'
+if (-not $wt.Contains($wAnchor)) { throw 'windows.rs: install_service anchor not found' }
+if ($wt.Contains('pub fn stop_service_only(')) { throw 'windows.rs: stop_service_only already present' }
+$wNew = @(
+    'pub fn stop_service_only(_show_new_window: bool) -> bool {'
+    '    log::info!("Stopping service, keeping its registration...");'
+    '    let filter = format!(" /FI \"PID ne {}\"", get_current_pid());'
+    '    let cmds = format!('
+    '        "'
+    '    chcp 65001'
+    '    sc stop {app_name}'
+    '    taskkill /F /IM {broker_exe}'
+    '    taskkill /F /IM {app_name}.exe{filter}'
+    '    ",'
+    '        app_name = crate::get_app_name(),'
+    '        broker_exe = WIN_TOPMOST_INJECTED_PROCESS_EXE,'
+    '    );'
+    '    if let Err(err) = run_cmds(cmds, false, "stop-service") {'
+    '        log::debug!("{err}");'
+    '        return true;'
+    '    }'
+    '    std::process::exit(0);'
+    '}'
+    ''
+) -join $nl
+$wt = $wt.Replace($wAnchor, $wNew + $nl + $wAnchor)
+if (-not $wt.Contains('pub fn stop_service_only(')) { throw 'windows.rs: stop_service_only insert failed' }
+if (([regex]::Matches($wt, [regex]::Escape('pub fn stop_service_only('))).Count -ne 1) { throw 'windows.rs: unexpected stop_service_only count' }
+[IO.File]::WriteAllText($winPath, $wt)
+
+# 7) Windows only: point the stop-service branch at stop_service_only() and keep the
+#    upstream uninstall behaviour for Linux.
+$uiPath = Join-Path $root 'src/ui_interface.rs'
+if (-not (Test-Path -LiteralPath $uiPath)) { throw "missing file: $uiPath" }
+$ut = [IO.File]::ReadAllText($uiPath)
+$uOld = @(
+    '        #[cfg(any(target_os = "windows", target_os = "linux"))]'
+    '        {'
+    '            if crate::platform::is_installed() {'
+    '                if value == "Y" {'
+    '                    if crate::platform::uninstall_service(true, false) {'
+    '                        return;'
+    '                    }'
+    '                } else {'
+    '                    if crate::platform::install_service() {'
+    '                        return;'
+    '                    }'
+    '                }'
+    '                return;'
+    '            }'
+    '        }'
+) -join $nl
+$uNew = @(
+    '        #[cfg(target_os = "windows")]'
+    '        {'
+    '            if crate::platform::is_installed() {'
+    '                if value == "Y" {'
+    '                    if crate::platform::stop_service_only(true) {'
+    '                        return;'
+    '                    }'
+    '                } else {'
+    '                    if crate::platform::install_service() {'
+    '                        return;'
+    '                    }'
+    '                }'
+    '                return;'
+    '            }'
+    '        }'
+    '        #[cfg(target_os = "linux")]'
+    '        {'
+    '            if crate::platform::is_installed() {'
+    '                if value == "Y" {'
+    '                    if crate::platform::uninstall_service(true, false) {'
+    '                        return;'
+    '                    }'
+    '                } else {'
+    '                    if crate::platform::install_service() {'
+    '                        return;'
+    '                    }'
+    '                }'
+    '                return;'
+    '            }'
+    '        }'
+) -join $nl
+if (-not $ut.Contains($uOld)) { throw 'ui_interface.rs: stop-service block not found' }
+$ut = $ut.Replace($uOld, $uNew)
+if (-not $ut.Contains('crate::platform::stop_service_only(true)')) { throw 'ui_interface.rs: stop_service_only call not wired' }
+[IO.File]::WriteAllText($uiPath, $ut)
+
 if ($lite) {
-    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), edition=lite (incoming-only).'
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only, edition=lite (incoming-only).'
 } else {
-    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), edition=full.'
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only, edition=full.'
 }
