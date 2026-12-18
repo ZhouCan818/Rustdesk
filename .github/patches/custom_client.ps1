@@ -197,8 +197,56 @@ $ut = $ut.Replace($uOld, $uNew)
 if (-not $ut.Contains('crate::platform::stop_service_only(true)')) { throw 'ui_interface.rs: stop_service_only call not wired' }
 [IO.File]::WriteAllText($uiPath, $ut)
 
+# 8) Windows only: hide the uninstall entries so staff cannot casually remove the app.
+#    8a) stop creating "<Start Menu>\<App>\Uninstall <App>.lnk"
+#    8b) mark the ARP entry SystemComponent=1 so "Settings > Apps" does not list it
+#    The copy into the install directory ("{path}\Uninstall <App>.lnk") is deliberately
+#    kept: it stays as the single uninstall entry point for IT (it needs UAC anyway).
+#    DisplayName / InstallLocation / Version stay untouched, so is_installed(),
+#    get_install_info() and the lower-version check behave exactly as before.
+$wt = [IO.File]::ReadAllText($winPath)
+$smLine = 'copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{start_menu}\\\"'
+if (-not $wt.Contains($smLine)) { throw 'windows.rs: start-menu uninstall shortcut line not found' }
+$wt = $wt.Replace($nl + $smLine, '')
+if ($wt.Contains($smLine)) { throw 'windows.rs: start-menu uninstall shortcut line still present' }
+$dirLine = 'copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"'
+if (-not $wt.Contains($dirLine)) { throw 'windows.rs: install-dir uninstall shortcut line must be kept' }
+$dispLine = 'reg add {subkey} /f /v DisplayName /t REG_SZ /d \"{app_name}\"'
+if (-not $wt.Contains($dispLine)) { throw 'windows.rs: DisplayName line not found' }
+$sysLine = 'reg add {subkey} /f /v SystemComponent /t REG_DWORD /d 1'
+if ($wt.Contains($sysLine)) { throw 'windows.rs: SystemComponent already present' }
+$wt = $wt.Replace($dispLine, $dispLine + $nl + $sysLine)
+if (-not $wt.Contains($sysLine)) { throw 'windows.rs: SystemComponent insert failed' }
+[IO.File]::WriteAllText($winPath, $wt)
+
+# 9) Windows only: the tray "Stop service" item calls uninstall_service() directly from
+#    src/tray.rs and never goes through ui_interface::set_option, which is why patching
+#    ui_interface.rs alone had no effect at runtime (confirmed against build #14).
+#    src/tray.rs is compiled on every desktop platform, so the call needs a cfg split.
+$trayPath = Join-Path $root 'src/tray.rs'
+if (-not (Test-Path -LiteralPath $trayPath)) { throw "missing file: $trayPath" }
+$tt = [IO.File]::ReadAllText($trayPath)
+if ($tt.Contains('stop_service_only')) { throw 'tray.rs: already patched' }
+$trayPattern = '(?m)^([ \t]*)if !crate::platform::uninstall_service\(false, false\) \{'
+$tm = [regex]::Match($tt, $trayPattern)
+if (-not $tm.Success) { throw 'tray.rs: stop-service call line not found' }
+$ind = $tm.Groups[1].Value
+$trayLines = @(
+    '#[cfg(windows)]'
+    'let stop_result = crate::platform::stop_service_only(false);'
+    '#[cfg(not(windows))]'
+    'let stop_result = crate::platform::uninstall_service(false, false);'
+    'if !stop_result {'
+)
+$trayNew = ($trayLines | ForEach-Object { $ind + $_ }) -join $nl
+$tt = $tt.Replace($tm.Value, $trayNew)
+if (-not $tt.Contains('crate::platform::stop_service_only(false)')) { throw 'tray.rs: stop_service_only call not wired' }
+if ($tt.Contains('if !crate::platform::uninstall_service(false, false) {')) { throw 'tray.rs: legacy call still present' }
+if (([regex]::Matches($tt, 'stop_result')).Count -ne 3) { throw 'tray.rs: stop_result count unexpected' }
+[IO.File]::WriteAllText($trayPath, $tt)
+
 if ($lite) {
-    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only, edition=lite (incoming-only).'
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only (tray), uninstall-entries=hidden, edition=lite (incoming-only).'
 } else {
-    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only, edition=full.'
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only (tray), uninstall-entries=hidden, edition=full.'
 }
