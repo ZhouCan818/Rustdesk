@@ -94,6 +94,32 @@ if ($lite) {
     Write-Host 'Lite edition: removed the "..." menu on the ID card.'
 }
 
+# 5b) lite edition only: drop the "Quit" button shown when the client is incoming-only
+#     (conn-type=incoming, which lite always sets). Measured on a real install: that
+#     button only closes the window - the tray icon survives and the service keeps
+#     serving - so it duplicates the title-bar X and just adds a confusing entry to an
+#     otherwise minimal UI. full builds never enter this branch, so they are untouched.
+if ($lite) {
+    $hp2 = Join-Path $root 'flutter/lib/desktop/pages/desktop_home_page.dart'
+    if (-not (Test-Path -LiteralPath $hp2)) { throw "missing file: $hp2" }
+    $d2 = [IO.File]::ReadAllText($hp2)
+    if ($d2.Contains('LITE: quit button removed')) { throw 'lite: quit button already removed' }
+    $d2nl = if ($d2.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $quitPattern = '(?s)[ \t]*if \(bind\.isIncomingOnly\(\)\) \{.*?\.marginAll\(14\);\r?\n[ \t]*\}'
+    $qm = [regex]::Matches($d2, $quitPattern)
+    if ($qm.Count -ne 1) { throw "lite: expected exactly 1 incoming-only quit block, found $($qm.Count)" }
+    $quitNew = '    if (bind.isIncomingOnly()) {' + $d2nl +
+        '      // LITE: quit button removed (the title-bar X still closes the window)' + $d2nl +
+        '      return Container();' + $d2nl +
+        '    }'
+    $d2 = [regex]::Replace($d2, $quitPattern, $quitNew, 1)
+    if ($d2.Contains('.marginAll(14)')) { throw 'lite: quit button removal failed' }
+    if (-not $d2.Contains('// LITE: quit button removed')) { throw 'lite: replaced block missing' }
+    if (-not $d2.Contains('return Container();')) { throw 'lite: return Container missing' }
+    [IO.File]::WriteAllText($hp2, $d2)
+    Write-Host 'Lite edition: removed the "Quit" button.'
+}
+
 # 6) Windows only: the tray "Stop service" item must STOP the service instead of
 #    uninstalling it.
 #    Upstream maps stop-service == "Y" straight to uninstall_service(), which runs
@@ -246,7 +272,7 @@ if (([regex]::Matches($tt, 'stop_result')).Count -ne 3) { throw 'tray.rs: stop_r
 [IO.File]::WriteAllText($trayPath, $tt)
 
 if ($lite) {
-    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only (tray), uninstall-entries=hidden, edition=lite (incoming-only).'
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only (tray), uninstall-entries=hidden, quit-button=hidden, edition=lite (incoming-only).'
 } else {
     Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only (tray), uninstall-entries=hidden, edition=full.'
 }
