@@ -271,8 +271,54 @@ if ($tt.Contains('if !crate::platform::uninstall_service(false, false) {')) { th
 if (([regex]::Matches($tt, 'stop_result')).Count -ne 3) { throw 'tray.rs: stop_result count unexpected' }
 [IO.File]::WriteAllText($trayPath, $tt)
 
+# 11) Windows only: the tray icon is taken from flutter_assets/assets/icon.png (512x512 for
+#     this brand) and handed to the shell as an HICON without any downscale, so Windows
+#     resamples 512 -> 16 by picking every 32nd pixel and the tray shows hard aliased edges
+#     (confirmed on the ARGOSY build). Prefer a purpose-drawn 64x64 tray_icon.png and resize
+#     it to the exact size the shell asks for, GetSystemMetrics(SM_CXSMICON) being
+#     16/20/24/28/32/40/48 at 100/125/150/175/200/250/300 percent DPI.
+$tt = [IO.File]::ReadAllText($trayPath)
+if ($tt.Contains('tray_icon.png')) { throw 'tray.rs: tray icon already patched' }
+
+$patA = '(?m)^([ \t]*)#\[cfg\(windows\)\]\r?\n[ \t]*let path = path\.join\(r"data\\flutter_assets\\assets\\icon\.png"\);\r?\n'
+$mA = [regex]::Match($tt, $patA)
+if (-not $mA.Success) { throw 'tray.rs: windows icon asset path not found' }
+$indA = $mA.Groups[1].Value
+$linesA = @(
+    '#[cfg(windows)]'
+    'let path = {'
+    '    let assets = path.join(r"data\flutter_assets\assets");'
+    '    let tray = assets.join("tray_icon.png");'
+    '    if tray.exists() { tray } else { assets.join("icon.png") }'
+    '};'
+)
+$tt = $tt.Replace($mA.Value, (($linesA | ForEach-Object { $indA + $_ }) -join $nl) + $nl)
+
+$patB = '(?m)^([ \t]*)let image = load_icon_from_asset\(\)\r?\n[ \t]*\.unwrap_or\(image::load_from_memory\(icon\)\.context\("Failed to open icon path"\)\?\)\r?\n[ \t]*\.into_rgba8\(\);\r?\n'
+$mB = [regex]::Match($tt, $patB)
+if (-not $mB.Success) { throw 'tray.rs: tray icon load block not found' }
+$indB = $mB.Groups[1].Value
+$linesB = @(
+    'let image = load_icon_from_asset()'
+    '    .unwrap_or(image::load_from_memory(icon).context("Failed to open icon path")?);'
+    '#[cfg(windows)]'
+    'let image = {'
+    '    let s = unsafe { winapi::um::winuser::GetSystemMetrics(winapi::um::winuser::SM_CXSMICON) };'
+    '    let s = if (16..=64).contains(&s) { s as u32 } else { 16 };'
+    '    image.resize_exact(s, s, image::imageops::FilterType::Lanczos3)'
+    '};'
+    'let image = image.into_rgba8();'
+)
+$tt = $tt.Replace($mB.Value, (($linesB | ForEach-Object { $indB + $_ }) -join $nl) + $nl)
+
+if (-not $tt.Contains('tray_icon.png')) { throw 'tray.rs: tray icon path not wired' }
+if (-not $tt.Contains('SM_CXSMICON')) { throw 'tray.rs: tray icon size lookup missing' }
+if (([regex]::Matches($tt, 'into_rgba8\(\)')).Count -ne 1) { throw 'tray.rs: into_rgba8 count unexpected' }
+[IO.File]::WriteAllText($trayPath, $tt)
+Write-Host 'Windows: tray icon prefers 64x64 tray_icon.png, resized to SM_CXSMICON.'
+
 if ($lite) {
-    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only (tray), uninstall-entries=hidden, quit-button=hidden, edition=lite (incoming-only).'
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only (tray), uninstall-entries=hidden, quit-button=hidden, tray-icon=scaled(SM_CXSMICON), edition=lite (incoming-only).'
 } else {
-    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only (tray), uninstall-entries=hidden, edition=full.'
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only (tray), uninstall-entries=hidden, tray-icon=scaled(SM_CXSMICON), edition=full.'
 }
