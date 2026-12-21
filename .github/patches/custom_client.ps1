@@ -317,8 +317,32 @@ if (([regex]::Matches($tt, 'into_rgba8\(\)')).Count -ne 1) { throw 'tray.rs: int
 [IO.File]::WriteAllText($trayPath, $tt)
 Write-Host 'Windows: tray icon prefers 64x64 tray_icon.png, resized to SM_CXSMICON.'
 
+# 12) desktop default view style = adaptive ("适应窗口") instead of upstream's original
+#     ("原始尺寸").
+#     This option does NOT live in DEFAULT_SETTINGS. The settings page reads and writes it
+#     through main_get_user_default_option / main_set_user_default_option, i.e.
+#     UserDefaultConfig (_default.toml), so what a fresh install starts with is decided only
+#     by the hard-coded fallback inside UserDefaultConfig::get().
+#     get_string(key, default, others) returns `default` both when nothing is stored and when
+#     the stored value is not listed in `others`. Swapping the two arguments therefore keeps
+#     the accepted set as {original, adaptive} while flipping which value a fresh install
+#     gets. Users can still select "Scale original" afterwards - this is a default, not a lock.
+$cfgV = [IO.File]::ReadAllText($cfg)
+$vsOld = 'keys::OPTION_VIEW_STYLE => self.get_string(key, "original", vec!["adaptive"]),'
+$vsNew = 'keys::OPTION_VIEW_STYLE => self.get_string(key, "adaptive", vec!["original"]),'
+$vsCnt = ([regex]::Matches($cfgV, [regex]::Escape($vsOld))).Count
+if ($vsCnt -ne 1) { throw "config.rs: expected exactly 1 desktop view_style default line, found $vsCnt" }
+$cfgV = $cfgV.Replace($vsOld, $vsNew)
+if (([regex]::Matches($cfgV, [regex]::Escape($vsOld))).Count -ne 0) { throw 'config.rs: old view_style default still present' }
+# the android/ios branch already reads adaptive/original, so after the swap the line exists twice
+if (([regex]::Matches($cfgV, [regex]::Escape($vsNew))).Count -ne 2) { throw 'config.rs: unexpected view_style line count after patch' }
+$vsCtx = '#\[cfg\(not\(any\(target_os = "android", target_os = "ios"\)\)\)\]\s+keys::OPTION_VIEW_STYLE => self\.get_string\(key, "adaptive", vec!\["original"\]\),'
+if (([regex]::Matches($cfgV, $vsCtx)).Count -ne 1) { throw 'config.rs: desktop view_style branch not confirmed' }
+[IO.File]::WriteAllText($cfg, $cfgV)
+Write-Host 'Desktop: default view style = adaptive.'
+
 if ($lite) {
-    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only (tray), uninstall-entries=hidden, quit-button=hidden, tray-icon=scaled(SM_CXSMICON), edition=lite (incoming-only).'
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only (tray), uninstall-entries=hidden, quit-button=hidden, tray-icon=scaled(SM_CXSMICON), view-style=adaptive, edition=lite (incoming-only).'
 } else {
-    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only (tray), uninstall-entries=hidden, tray-icon=scaled(SM_CXSMICON), edition=full.'
+    Write-Host 'Patch summary: rendezvous=rdp.linktek.com.cn, preset password, numeric OTP=Y, check-update=N, udp/ipv6 punch=Y, direct IP access=Y (21118), stop-service=stop-only (tray), uninstall-entries=hidden, tray-icon=scaled(SM_CXSMICON), view-style=adaptive, edition=full.'
 }
